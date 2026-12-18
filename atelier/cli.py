@@ -10,17 +10,19 @@ Commands (run by you, by the tmux keys and by the panels):
   atelier reset           default panel widths, panels visible again
   atelier system          show the system tab
   atelier save | tick | close WINDOW_ID
+  atelier detached        after the last client leaves: save the tabs and stop the server once no Claude is working
 """
 from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
 from atelier import state as st
-from atelier.tmuxctl import (SESSION, SOCKET, TmuxError, Win, claude_pane, get_option, list_panes, list_windows, run,
-                             server_alive, set_option, tmux)
+from atelier.tmuxctl import (SESSION, SOCKET, TmuxError, Win, claude_pane, client_count, get_option, list_panes,
+                             list_windows, pane_text, run, server_alive, set_option, tmux)
 from atelier.tmuxconf import render
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,6 +214,40 @@ def close_window(window_id: str) -> None:
     save_state(allow_empty=True)
 
 
+BUSY_MARKER = "esc to interrupt"  # Claude Code shows this in its status line while a turn is running
+IDLE_POLL_S = 30
+IDLE_GIVE_UP_S = 12 * 3600  # a Claude that never goes idle keeps the server; stop watching after this
+
+
+def claude_busy(screen: str) -> bool:
+    """True when a captured Claude pane shows a turn in progress."""
+    return BUSY_MARKER in screen.lower()
+
+
+def any_claude_busy() -> bool:
+    for w in list_windows():
+        if w.kind != "work":
+            continue
+        pane = claude_pane(w.id)
+        if pane and claude_busy(pane_text(pane)):
+            return True
+    return False
+
+
+def quit_when_idle() -> None:
+    """Run when a client detaches (the TUI was closed). With no client left, waits until no Claude is
+    working, saves the tabs (they resume on the next launch) and stops the server. Reattaching cancels it."""
+    deadline = time.monotonic() + IDLE_GIVE_UP_S
+    while time.monotonic() < deadline:
+        if not server_alive() or client_count() > 0:
+            return
+        if not any_claude_busy():
+            save_state()
+            run("kill-server")
+            return
+        time.sleep(IDLE_POLL_S)
+
+
 def start_server() -> None:
     write_conf()
     tmux("-f", str(CONF), "new-session", "-d", "-s", SESSION, "-n", "home", "-x", "200", "-y", "50",
@@ -294,6 +330,9 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd in ("save", "tick"):
         save_state()
+        return 0
+    if cmd == "detached":
+        quit_when_idle()
         return 0
     if cmd == "close" and rest:
         close_window(rest[0])
