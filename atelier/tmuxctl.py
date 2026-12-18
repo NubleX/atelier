@@ -30,6 +30,16 @@ def server_alive() -> bool:
     return run("has-session", "-t", SESSION)[0] == 0
 
 
+def client_count() -> int:
+    rc, out = run("list-clients", "-F", "#{client_name}")
+    return len(out.splitlines()) if rc == 0 and out else 0
+
+
+def pane_text(pane_id: str) -> str:
+    rc, out = run("capture-pane", "-p", "-t", pane_id)
+    return out if rc == 0 else ""
+
+
 def get_option(target: str, name: str, window: bool = True) -> str:
     rc, out = run("show-options", "-wqv" if window else "-pqv", "-t", target, name)
     return out if rc == 0 else ""
