@@ -99,6 +99,7 @@ bind -n F9 run-shell -b "$A reset"
 # --- responsive panels and persistence ---
 set-hook -g client-resized "run-shell -b '$A layout'"
 set-hook -g client-attached "run-shell -b '$A layout'"
+set-hook -g client-detached "run-shell -b '$A detached'"
 set-hook -g after-select-window "run-shell -b '$A layout'"
 set-hook -g window-renamed "run-shell -b '$A save'"
 set-hook -g after-new-window "run-shell -b '$A save'"

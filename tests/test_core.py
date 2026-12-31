@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from atelier.cli import claude_command, snap_width
+from atelier.cli import claude_busy, claude_command, snap_width
 from atelier.state import encode_project_dir
 from atelier.theme import clip, fmt_age, fmt_size, lerp_color, wordmark
 from atelier.tmuxconf import render
@@ -21,6 +21,14 @@ class Core(unittest.TestCase):
         self.assertNotIn("$ACCENT", conf)
         self.assertIn('run-shell -b \'/opt/atelier/bin/atelier layout\'', conf)
         self.assertIn("#e879b8", conf)
+
+    def test_closing_the_tui_hooks_the_idle_quit(self) -> None:
+        self.assertIn("set-hook -g client-detached \"run-shell -b '/opt/atelier/bin/atelier detached'\"",
+                      render("/opt/atelier/bin/atelier"))
+
+    def test_claude_busy_reads_the_status_line(self) -> None:
+        self.assertTrue(claude_busy("* Thinking... (12s - esc to interrupt)"))
+        self.assertFalse(claude_busy("> \n  ? for shortcuts"))
 
     def test_snap_width_pulls_onto_presets_only_when_close(self) -> None:
         self.assertEqual(snap_width("tree", 33), 30)
