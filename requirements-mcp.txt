@@ -1,0 +1,2 @@
+# Optional private MCP bridge; not required by the TUI.
+mcp>=1.29.0,<2
