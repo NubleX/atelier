@@ -52,6 +52,26 @@ to OpenAI. Keep the tunnel client running. No inbound port is required.
    Install the private plugin, select it in a new chat, and ask for Atelier status.
    Never submit this private bridge to a public plugin directory.
 
+## Review incoming task drafts in Atelier
+
+Press **F10** or click **Sol** in the Atelier status bar to open the local
+inbox. The pane reads `~/.config/atelier/mcp-inbox/tasks.sqlite3`, the same
+owner-only database used by `atelier/mcp_server.py show` and `tasks`.
+
+- **S** opens a picker of live Claude tabs for the draft's configured project.
+  Confirming stages a sanitized, single-line task in that tab's Claude prompt
+  and records local status as `assigned`. It does not press Enter; inspect the
+  staged prompt in the project tab and submit it yourself.
+- **D** asks for a local decline reason.
+- **C** records a curated completion/result after local work.
+- **X** asks before archiving the draft.
+- **R** refreshes the inbox; **Q** closes the Sol tab.
+
+The tunnel health indicator stays `unknown` because the TUI does not probe a
+runtime endpoint. Incoming draft text is untrusted and is sanitized before it
+is rendered or staged. No action launches a background agent or executes a
+remote task automatically.
+
 ## Local review workflow
 
 When drafts are enabled, `atelier_draft_task` stores a development task in the
@@ -61,7 +81,7 @@ it in Atelier, and shares a deliberately curated result if desired:
 ```bash
 .venv-mcp/bin/python atelier/mcp_server.py tasks
 .venv-mcp/bin/python atelier/mcp_server.py show TASK_ID
-# Review and perform independently in your existing work tab.
+# Review locally, then use the Sol tab to stage the task in its open project tab.
 .venv-mcp/bin/python atelier/mcp_server.py complete TASK_ID --result-file /path/to/reviewed-summary.txt
 # Or decline/archive locally:
 .venv-mcp/bin/python atelier/mcp_server.py decline TASK_ID --reason "Not approved"

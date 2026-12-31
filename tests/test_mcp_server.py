@@ -52,6 +52,23 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.bridge.task(task["id"])
 
+    def test_local_assignment_is_explicit_and_can_be_completed(self):
+        task = self.bridge.draft_task("demo", "Review code", "Describe the change")
+        self.bridge.assign_local(task["id"])
+        self.assertEqual(self.bridge.task(task["id"])["status"], "assigned")
+        with self.assertRaises(ValueError):
+            self.bridge.assign_local(task["id"])
+        self.bridge.finish_local(task["id"], "Reviewed and fixed locally")
+        row = self.bridge.task(task["id"])
+        self.assertEqual(row["status"], "completed")
+        self.assertEqual(row["result"], "Reviewed and fixed locally")
+
+    def test_failed_local_assignment_can_return_to_draft(self):
+        task = self.bridge.draft_task("demo", "Review code", "Describe the change")
+        self.bridge.assign_local(task["id"])
+        self.bridge.unassign_local(task["id"])
+        self.assertEqual(self.bridge.task(task["id"])["status"], "draft")
+
     def test_disabled_and_unknown_projects(self):
         with self.assertRaises(ValueError):
             self.bridge.draft_task("../other", "x", "y")

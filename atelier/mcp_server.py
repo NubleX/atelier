@@ -192,13 +192,40 @@ class Bridge:
         finally:
             db.close()
 
+    def assign_local(self, task_id: str) -> None:
+        """Record an operator-confirmed local assignment; remote MCP has no assignment tool."""
+        self.task(task_id)
+        db = self._db()
+        try:
+            with db:
+                changed = db.execute("UPDATE tasks SET status='assigned' WHERE id=? AND status='draft'",
+                                     (task_id,)).rowcount
+                if changed != 1:
+                    raise ValueError("task is no longer a draft")
+        finally:
+            db.close()
+
+    def unassign_local(self, task_id: str) -> None:
+        """Roll back a local assignment when staging it in the chosen Claude pane fails."""
+        self.task(task_id)
+        db = self._db()
+        try:
+            with db:
+                changed = db.execute("UPDATE tasks SET status='draft' WHERE id=? AND status='assigned'",
+                                     (task_id,)).rowcount
+                if changed != 1:
+                    raise ValueError("task is no longer assigned")
+        finally:
+            db.close()
+
     def finish_local(self, task_id: str, result: str, *, decline: bool = False) -> None:
         self.task(task_id)
         result = self._text(result, MAX_RESULT, "result")
         db = self._db()
         try:
             with db:
-                changed = db.execute("UPDATE tasks SET status=?, result=? WHERE id=? AND status='draft'",
+                changed = db.execute(
+                    "UPDATE tasks SET status=?, result=? WHERE id=? AND status IN ('draft','assigned')",
                                      ("declined" if decline else "completed", result, task_id)).rowcount
                 if changed != 1:
                     raise ValueError("task is no longer a draft")

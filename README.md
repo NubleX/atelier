@@ -61,6 +61,7 @@ atelier
 | F7 | manage plugins, skills and MCP servers (`ccadmin`) |
 | F8 | close this tab (asks first) |
 | F9 | reset the panel widths |
+| F10 | Sol / ChatGPT local task inbox |
 | Alt+1..9 | jump to a tab |
 | Ctrl+Space | tmux prefix for everything else |
 
@@ -92,6 +93,9 @@ Code. Set `ATELIER_FULLSCREEN=0` to start it the old way.
 - **System tab**: processes with kill, network connections with throughput, disk bars, deleted-but-still-open
   files, and cleanup of an allowlist of caches. It never deletes outside the allowlist and never follows
   symlinks; old Claude transcripts are an opt-in row because history search depends on them.
+- **Sol tab**: local inbox for task drafts received by the private ChatGPT bridge. Review the objective, assign it
+  to a matching open Claude tab, decline it, archive it, or share a curated completion. Assignment stages text
+  in the Claude prompt without submitting it; the operator reviews and submits it manually.
 - **`ccadmin`**: a mouse-and-keyboard manager for plugins, skills and MCP servers (enable, disable, remove).
 - **`tbrowse`**: web pages and search as plain text through lynx. Fast, cheap on tokens, usable by subagents.
 

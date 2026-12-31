@@ -31,6 +31,8 @@ class Core(unittest.TestCase):
         conf = render("/opt/atelier/bin/atelier")
         self.assertIn('MouseDragEnd1Border run-shell -b "/opt/atelier/bin/atelier snap #{window_id}"', conf)
         self.assertIn("range=user|tree", conf)
+        self.assertIn("range=user|sol", conf)
+        self.assertIn('bind -n F10 run-shell "/opt/atelier/bin/atelier sol"', conf)
 
     def test_claude_launches_fullscreen_so_mods_get_clicks(self) -> None:
         self.assertIn("CLAUDE_CODE_NO_FLICKER=1", claude_command("/nonexistent", ""))
