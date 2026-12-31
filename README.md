@@ -16,12 +16,14 @@
 
 # atelier
 
-One calm, Aurelia-skinned harness around real [Claude Code](https://claude.com/claude-code): a welcome screen,
-tabs that remember your work, a git-aware work tree, a model and usage dash, a live feed of what Claude is
-doing, a system tab, and a text browser the agents can use.
+An Aurelia-skinned terminal for [Claude Code](https://claude.com/claude-code) and ChatGPT models through
+Codex CLI, with project tabs, a git-aware work tree, a Claude usage dashboard, a system tab, and a text browser.
 
-tmux hosts the terminals, so Claude Code runs exactly as it does anywhere else: your login, mods, hooks, skills
-and MCP servers are untouched. atelier adds the frame around it and draws its own panels with Python.
+tmux hosts both local CLI processes. Each agent uses its own login, model provider, settings, skills, hooks,
+and MCP servers. Sign in through the agent CLI you use. Atelier has no API key setup of its own.
+
+**[v0.2.0](https://github.com/NubleX/atelier/releases/tag/v0.2.0)** adds Claude and Codex model selection,
+the Sol inbox, and an explicit Exit control that saves your tabs and stops their processes.
 
 ![A work tab: work tree on the left, Claude Code in the middle, model and usage dash on the right](docs/workspace.png)
 
@@ -38,13 +40,26 @@ The side panels follow the window width; see Responsive below.
 ## Install
 
 Requires Linux or macOS with `tmux` 3.4+ (developed and tested on 3.7c), Python 3.10+ expected (only 3.14 tested),
-and `claude` on your PATH. `lynx` is optional (for `tbrowse`).
+and at least one of `claude` or `codex` installed. `lynx` is optional (for `tbrowse`).
 
-```
-git clone https://github.com/NubleX/atelier.git && cd atelier
-pip install -r requirements.txt      # prompt_toolkit, psutil (use a venv if your distro asks)
+```bash
+git clone --branch v0.2.0 https://github.com/NubleX/atelier.git
+cd atelier
+python3 -m pip install -r requirements.txt
 ./install.sh                         # links atelier, tbrowse, ccadmin into ~/.local/bin
+atelier --version
 atelier
+```
+
+Use a Python virtual environment if your system manages Python packages. Activate it when installing and
+opening Atelier. Keep `~/.local/bin` on your `PATH`. Press **F3** to choose a project and model.
+
+For an existing checkout, fetch the release tag and switch to it. Run the dependency installation and
+`./install.sh` again from that checkout.
+
+```bash
+git fetch --tags origin
+git switch --detach v0.2.0
 ```
 
 `./install.sh --skill` also links the `text-browser` skill into `~/.claude/skills` so Claude knows about `tbrowse`.
@@ -55,17 +70,20 @@ atelier
 | --- | --- |
 | F1 | home (welcome screen) |
 | F2 | system tab: processes, network, disk and cleanup |
-| F3 | new tab (project picker) |
+| F3 | new tab (choose a project, then an agent and model) |
 | F4 | rename this tab (also: double-click it) |
 | F5 / F6 | hide or show the work tree / the dash panel |
 | F7 | manage plugins, skills and MCP servers (`ccadmin`) |
 | F8 | close this tab (asks first) |
 | F9 | reset the panel widths |
+| F10 | Sol / ChatGPT local task inbox |
+| F11 | choose a model for a new tab in the current project |
+| Ctrl+Q | exit Atelier and stop all agent tabs (asks first) |
 | Alt+1..9 | jump to a tab |
 | Ctrl+Space | tmux prefix for everything else |
 
-Only F-keys and Alt+digits are taken, so Claude Code keeps its own Ctrl and other Alt shortcuts. The tab bar is
-clickable; `tree`, `dash`, `+ tab`, `system` and `manage` at its right are buttons.
+Click **Exit** in the top bar or press **Ctrl+Q**, then confirm to save the tab list and stop Atelier. Any agent
+turns still running in those tabs end when Atelier closes. You can also run `atelier exit` from another terminal.
 
 Drag a pane border to resize the work tree or dash. On release the width snaps to a preset (tree 20/30/40/50,
 dash 32/44/60/80) when within 3 columns, otherwise it stays where you left it. Drag a panel narrower than 14
@@ -76,29 +94,37 @@ Claude Code starts in its fullscreen mode (`CLAUDE_CODE_NO_FLICKER=1`), the only
 clicks, so the buttons of your mods (the band above the prompt) respond. Scrolling then happens inside Claude
 Code. Set `ATELIER_FULLSCREEN=0` to start it the old way.
 
+The picker lists Claude model aliases and models from the local Codex cache. Choose **Default** to let that CLI
+load its own settings. You can also launch a model by ID with `atelier new . --agent codex --model MODEL`.
+
 ## What is in it
 
 - **Welcome**: gradient banner, greeting, your model, skill, plugin and MCP counts, which tools are installed,
   the tabs you can continue and your recent projects. Click or press Enter to open one. Put
   `{"name": "Ada"}` in `~/.config/atelier/config.json` to be greeted by name; otherwise it uses your login.
-- **Tabs that remember**: each tab's name, folder and Claude session id are saved to
-  `~/.config/atelier/state.json` on every change and every 15 seconds. The next `atelier` reopens them with
-  `claude --resume`.
+- **Tabs that remember**: Atelier saves each tab's name, folder, agent, launch model, and Claude session ID in
+  `~/.config/atelier/state.json`. Claude tabs resume from their saved session. Codex tabs stay live when you
+  detach. If the tmux server stops, Atelier opens Codex tabs with the saved model and you can use `/resume` to
+  return to an earlier Codex conversation.
 - **Work tree**: git status colors, branch and worktree count. Double-click or Enter on a file puts `@path` in
-  Claude's prompt. A pink diamond marks files touched in the last 30 seconds.
+  the agent's prompt. A pink diamond marks files touched in the last 30 seconds.
 - **Dash**: model buttons that send `/model <alias>`, token counts read from the transcript (no cost or
   context-window percentage: those numbers are not available to it), and a live feed of Claude's tool calls.
   Shell commands that use `tbrowse` or Ghidra's `analyzeHeadless` are tagged `[text-web]` and `[ghidra]`.
 - **System tab**: processes with kill, network connections with throughput, disk bars, deleted-but-still-open
-  files, and cleanup of an allowlist of caches. It never deletes outside the allowlist and never follows
-  symlinks; old Claude transcripts are an opt-in row because history search depends on them.
+  files, and cleanup of an allowlist of user-owned caches. Cleanup refuses symlinked roots. Old Claude
+  transcripts have a separate opt-in row because history search depends on them.
+- **Sol tab**: local inbox for task drafts received by the private ChatGPT bridge. Review the objective, assign it
+  to a matching open Claude or Codex tab, decline it, archive it, or share a curated completion. Assignment
+  stages text in the agent's prompt for the operator to review and submit manually. The bridge is optional.
+  Local Claude and Codex tabs work without it. [Private bridge setup](docs/MCP-BRIDGE.md)
 - **`ccadmin`**: a mouse-and-keyboard manager for plugins, skills and MCP servers (enable, disable, remove).
 - **`tbrowse`**: web pages and search as plain text through lynx. Fast, cheap on tokens, usable by subagents.
 
 ## Responsive
 
-The work tree appears from 100 columns, the dash from 150. Narrower than that only Claude shows. Resize the
-window and the panels follow.
+The work tree appears from 100 columns. Claude tabs also show the dash from 150 columns. Resize the window
+and the panels follow.
 
 ## Skin
 

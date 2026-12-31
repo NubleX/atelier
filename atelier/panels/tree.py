@@ -18,7 +18,7 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.mouse_events import MouseEvent, MouseEventType
 
 from atelier.theme import clip, style
-from atelier.tmuxctl import claude_pane, get_option, send_text
+from atelier.tmuxctl import agent_pane, get_option, send_text
 
 SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "target", ".cache", ".pytest_cache"}
 RECENT_SECONDS = 30
@@ -137,12 +137,12 @@ class Tree:
 
     def insert(self, row: Row) -> None:
         win = os.environ.get("ATELIER_WIN", "")
-        pane = claude_pane(win) if win else None
+        pane = agent_pane(win) if win else None
         if pane:
             send_text(pane, f"@{self.rel(row.path)} ")
             self.message = f"added @{self.rel(row.path)}"
         else:
-            self.message = "no Claude pane in this tab"
+            self.message = "no agent pane in this tab"
 
     def click(self, index: int, event: MouseEvent) -> None:
         if event.event_type != MouseEventType.MOUSE_UP:
