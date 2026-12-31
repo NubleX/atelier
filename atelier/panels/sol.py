@@ -16,7 +16,7 @@ from prompt_toolkit.widgets import TextArea
 
 from atelier.mcp_server import Bridge, config_dir
 from atelier.theme import clip, style
-from atelier.tmuxctl import Win, claude_pane, list_windows, run
+from atelier.tmuxctl import Win, agent_pane, list_windows, run
 
 REFRESH_SECONDS = 2.0
 
@@ -40,7 +40,7 @@ def assignment_prompt(task: dict[str, Any]) -> str:
 
 
 def stage_task(bridge: Bridge, task: dict[str, Any], pane_id: str) -> None:
-    """Insert a task as literal input in a chosen local Claude pane, without submitting it."""
+    """Insert a task as literal input in a chosen local agent pane, without submitting it."""
     task_id = str(task.get("id", ""))
     if task.get("status") != "draft":
         raise ValueError("only draft tasks can be assigned")
@@ -58,7 +58,7 @@ def stage_task(bridge: Bridge, task: dict[str, Any], pane_id: str) -> None:
             bridge.unassign_local(task_id)
         except ValueError:
             pass
-        raise RuntimeError(error or "could not stage task in the selected Claude prompt")
+        raise RuntimeError(error or "could not stage task in the selected agent prompt")
 
 
 def wrapped_lines(value: object, width: int) -> list[str]:
@@ -125,7 +125,7 @@ class SolPanel:
                 same_project = win.kind == "work" and Path(win.cwd).resolve() == project.resolve()
             except (OSError, RuntimeError):
                 same_project = False
-            pane = claude_pane(win.id) if same_project else None
+            pane = agent_pane(win.id) if same_project else None
             if pane:
                 targets.append((win, pane))
         return targets

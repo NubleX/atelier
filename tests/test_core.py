@@ -1,9 +1,23 @@
 """Tests for the harness core: project-folder encoding, tmux config rendering, wordmark."""
 from __future__ import annotations
 
+import json
+import shlex
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from atelier.cli import claude_busy, claude_command, snap_width
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
+
+from atelier import state
+from atelier.agents import Model
+from atelier.cli import claude_busy, claude_command, snap_width, work_command
+from atelier.panels import welcome
+from atelier.projects import Project
 from atelier.state import encode_project_dir
 from atelier.theme import clip, fmt_age, fmt_size, lerp_color, wordmark
 from atelier.tmuxconf import render
@@ -44,6 +58,40 @@ class Core(unittest.TestCase):
 
     def test_claude_launches_fullscreen_so_mods_get_clicks(self) -> None:
         self.assertIn("CLAUDE_CODE_NO_FLICKER=1", claude_command("/nonexistent", ""))
+
+    def test_codex_launch_uses_its_own_model_without_claude_flags(self) -> None:
+        with patch("atelier.cli.agent_binary", return_value="/opt/node bin/codex"):
+            args = shlex.split(work_command("/project", "claude-session", "codex", "gpt-test"))
+        self.assertEqual(args[-2:], ["/opt/node bin/codex", "--model=gpt-test"])
+        self.assertIn("PATH=/opt/node bin", args[2])
+        self.assertNotIn("--resume", args)
+        self.assertIn("--model=sonnet", shlex.split(claude_command("/project", "", "sonnet")))
+
+    def test_saved_tabs_preserve_agent_choice_and_load_older_claude_state(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root)
+            path = config / "state.json"
+            with patch.object(state, "CONFIG_DIR", config), patch.object(state, "STATE_FILE", path):
+                path.write_text(json.dumps({"tabs": [{"name": "old", "cwd": "/repo", "session": "session"}]}))
+                saved = state.load()
+                self.assertEqual(saved.tabs, [state.Tab("old", "/repo", "session")])
+                saved.tabs.append(state.Tab("GPT", "/repo", agent="codex", model="gpt-test"))
+                state.save(saved)
+                self.assertEqual(state.load(), saved)
+
+    def test_project_picker_launches_the_selected_provider_and_model(self) -> None:
+        project = Project(name="repo", path="/repo", branch="main", active=0)
+        models = [Model("claude", "Default"), Model("codex", "Test GPT", "gpt-test")]
+        result = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with (patch.object(welcome, "discover", return_value=[project]),
+              patch.object(welcome, "available_models", return_value=models),
+              patch.object(welcome.subprocess, "run", return_value=result) as launcher,
+              create_pipe_input() as pipe,
+              create_app_session(input=pipe, output=DummyOutput())):
+            pipe.send_text("\r\x1b[B\r")
+            self.assertEqual(welcome.pick_main(), 0)
+        launcher.assert_called_once_with([welcome.BIN, "new", "--agent=codex", "--model=gpt-test", "--", "/repo"],
+                                         capture_output=True, text=True, check=False)
 
     def test_wordmark_is_six_rows_of_equal_width(self) -> None:
         rows = wordmark()

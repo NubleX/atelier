@@ -100,6 +100,7 @@ bind -n DoubleClick1Status command-prompt -I "#W" "rename-window -- '%%'"
 bind -n MouseDragEnd1Border run-shell -b "$A snap #{window_id}"
 bind -n F9 run-shell -b "$A reset"
 bind -n F10 run-shell "$A sol"
+bind -n F11 display-popup -E -w 72% -h 72% "$A panel pick #{window_id}"
 
 # --- responsive panels and persistence ---
 set-hook -g client-resized "run-shell -b '$A layout'"

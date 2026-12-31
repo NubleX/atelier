@@ -58,8 +58,8 @@ Press **F10** or click **Sol** in the Atelier status bar to open the local
 inbox. The pane reads `~/.config/atelier/mcp-inbox/tasks.sqlite3`, the same
 owner-only database used by `atelier/mcp_server.py show` and `tasks`.
 
-- **S** opens a picker of live Claude tabs for the draft's configured project.
-  Confirming stages a sanitized, single-line task in that tab's Claude prompt
+- **S** opens a picker of live Claude and Codex tabs for the draft's configured project.
+  Confirming stages a sanitized, single-line task in that tab's agent prompt
   and records local status as `assigned`. It does not press Enter; inspect the
   staged prompt in the project tab and submit it yourself.
 - **D** asks for a local decline reason.

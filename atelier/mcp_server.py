@@ -206,7 +206,7 @@ class Bridge:
             db.close()
 
     def unassign_local(self, task_id: str) -> None:
-        """Roll back a local assignment when staging it in the chosen Claude pane fails."""
+        """Roll back a local assignment when staging it in the chosen agent pane fails."""
         self.task(task_id)
         db = self._db()
         try:

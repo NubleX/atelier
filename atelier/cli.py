@@ -1,9 +1,9 @@
-"""atelier: one Aurelia-skinned harness around real Claude Code, hosted in tmux.
+"""atelier: an Aurelia-skinned tmux harness for Claude Code and Codex.
 
 Commands (run by you, by the tmux keys and by the panels):
   atelier                 start or re-attach; restores the tabs from last time
-  atelier new DIR [NAME]  open a tab for DIR
-  atelier panel NAME      run a panel: welcome tree dash system pick
+  atelier new DIR [NAME] [--agent claude|codex] [--model MODEL]  open a tab for DIR
+  atelier panel NAME      run a panel: welcome tree dash system pick sol
   atelier layout          reflow the side panels to the terminal width
   atelier toggle ROLE     show or hide the tree or dash panel in this tab
   atelier snap WINDOW_ID  after a border drag: snap the panel widths to presets, hide a panel dragged shut
@@ -15,14 +15,17 @@ Commands (run by you, by the tmux keys and by the panels):
 """
 from __future__ import annotations
 
+import argparse
 import os
+import shlex
 import sys
 import time
 from pathlib import Path
 from typing import Optional
 
 from atelier import state as st
-from atelier.tmuxctl import (SESSION, SOCKET, TmuxError, Win, claude_pane, client_count, get_option, list_panes,
+from atelier.agents import AGENTS, agent_binary
+from atelier.tmuxctl import (SESSION, SOCKET, TmuxError, Win, agent_pane, client_count, get_option, list_panes,
                              list_windows, pane_text, run, server_alive, set_option, tmux)
 from atelier.tmuxconf import render
 
@@ -56,23 +59,49 @@ def write_conf() -> None:
     CONF.write_text(render(BIN), encoding="utf-8")
 
 
-def claude_command(cwd: str, session: str) -> str:
-    resume = f" --resume {session}" if session and (st.transcript_dir(cwd) / f"{session}.jsonl").is_file() else ""
+def claude_command(cwd: str, session: str, model: str = "", binary: str = "claude") -> str:
     # fullscreen is what makes Claude Code report mouse clicks, so its mods' buttons work; ATELIER_FULLSCREEN=0 opts out
-    fullscreen = "" if os.environ.get("ATELIER_FULLSCREEN") == "0" else "CLAUDE_CODE_NO_FLICKER=1 "
-    return f"exec env -u CLAUDE_CODE_DISABLE_MOUSE {fullscreen}COLORTERM=truecolor claude{resume}"
+    args = ["exec", "env", "-u", "CLAUDE_CODE_DISABLE_MOUSE", "COLORTERM=truecolor"]
+    if os.environ.get("ATELIER_FULLSCREEN") != "0":
+        args.append("CLAUDE_CODE_NO_FLICKER=1")
+    args.append(binary)
+    if session and (st.transcript_dir(cwd) / f"{session}.jsonl").is_file():
+        args.extend(["--resume", session])
+    elif model:
+        args.append(f"--model={model}")
+    return shlex.join(args)
 
 
-def new_work_tab(cwd: str, name: str = "", session: str = "", select: bool = True) -> str:
+def work_command(cwd: str, session: str, agent: str, model: str) -> str:
+    binary = agent_binary(agent)
+    if not binary:
+        raise TmuxError(f"{AGENTS[agent]} executable ({agent}) is unavailable")
+    if agent == "claude":
+        return claude_command(cwd, session, model, binary)
+    # The npm launcher uses /usr/bin/env node, including when Codex came from nvm.
+    path = os.pathsep.join((str(Path(binary).parent), os.environ.get("PATH", os.defpath)))
+    args = ["exec", "env", f"PATH={path}", "COLORTERM=truecolor", binary]
+    if model:
+        args.append(f"--model={model}")
+    return shlex.join(args)
+
+
+def new_work_tab(cwd: str, name: str = "", session: str = "", select: bool = True, *,
+                 agent: str = "claude", model: str = "") -> str:
     folder = cwd if Path(cwd).is_dir() else str(Path.home())
-    wid = tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-n", name or Path(folder).name or "home",
-               "-c", folder, claude_command(folder, session))
-    set_option(wid, "@kind", "work")
+    label = Path(folder).name or "home"
+    if agent == "codex":
+        label += " · Codex"
+    wid = tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-n", name or label,
+               "-c", folder, work_command(folder, session, agent, model))
     set_option(wid, "@cwd", folder)
     set_option(wid, "@session", session)
     set_option(wid, "@created", str(st.now()))
+    set_option(wid, "@agent", agent)
+    set_option(wid, "@model", model)
     for pane in list_panes(wid):
-        set_option(pane.id, "@role", "claude", window=False)
+        set_option(pane.id, "@role", agent, window=False)
+    set_option(wid, "@kind", "work")
     layout_window(wid)
     if select:
         tmux("select-window", "-t", wid)
@@ -115,7 +144,7 @@ def wanted_roles(win: Win) -> list[str]:
     out = []
     if win.width >= TREE_MIN and "tree" not in hidden:
         out.append("tree")
-    if win.width >= DASH_MIN and "dash" not in hidden:
+    if win.agent == "claude" and win.width >= DASH_MIN and "dash" not in hidden:
         out.append("dash")
     return out
 
@@ -126,12 +155,12 @@ def layout_window(window_id: str) -> None:
     if win is None or win.kind != "work":
         return
     panes = list_panes(window_id)
-    main = next((p for p in panes if p.role == "claude"), None)
+    main = next((p for p in panes if p.role == win.agent), None)
     if main is None:
         main = next((p for p in panes if p.role == ""), None)
         if main is None:
             return
-        set_option(main.id, "@role", "claude", window=False)
+        set_option(main.id, "@role", win.agent, window=False)
     want = wanted_roles(win)
     have = {p.role: p for p in panes if p.role in SIDE_ROLES}
     for role, pane in have.items():
@@ -207,14 +236,15 @@ def save_state(allow_empty: bool = False) -> None:
             selected = -1
             for w in wins:
                 session = w.session
-                found = st.newest_session(w.cwd, max(float(w.created) - 120, 0.0), claimed - {session})
+                found = (st.newest_session(w.cwd, max(float(w.created) - 120, 0.0), claimed - {session})
+                         if w.agent == "claude" else "")
                 if found and found != session:
                     old_m = _mtime(st.transcript_dir(w.cwd) / f"{session}.jsonl") if session else 0.0
                     if _mtime(st.transcript_dir(w.cwd) / f"{found}.jsonl") > old_m:
                         session = found
                         claimed.add(found)
                         set_option(w.id, "@session", found)
-                tabs.append(st.Tab(w.name, w.cwd, session))
+                tabs.append(st.Tab(w.name, w.cwd, session, w.agent, w.model))
                 if w.active:
                     selected = len(tabs) - 1
             st.save(st.State(tabs, selected))
@@ -244,16 +274,6 @@ def claude_busy(screen: str) -> bool:
     return BUSY_MARKER in screen.lower()
 
 
-def any_claude_busy() -> bool:
-    for w in list_windows():
-        if w.kind != "work":
-            continue
-        pane = claude_pane(w.id)
-        if pane and claude_busy(pane_text(pane)):
-            return True
-    return False
-
-
 def quit_when_idle() -> None:
     """Run when a client detaches (the TUI was closed). With no client left, waits until no Claude is
     working, saves the tabs (they resume on the next launch) and stops the server. Reattaching cancels it."""
@@ -261,7 +281,11 @@ def quit_when_idle() -> None:
     while time.monotonic() < deadline:
         if not server_alive() or client_count() > 0:
             return
-        if not any_claude_busy():
+        tabs = [w for w in list_windows() if w.kind == "work"]
+        if any(w.agent == "codex" for w in tabs):
+            save_state()
+            return  # Keep the live Codex session attached to tmux when the client leaves.
+        if not any(claude_busy(pane_text(pane)) for w in tabs if (pane := agent_pane(w.id))):
             save_state()
             run("kill-server")
             return
@@ -278,7 +302,7 @@ def start_server() -> None:
     front: Optional[str] = None
     for i, t in enumerate(saved.tabs):
         try:
-            w = new_work_tab(t.cwd, t.name, t.session, select=False)
+            w = new_work_tab(t.cwd, t.name, t.session, select=False, agent=t.agent, model=t.model)
         except TmuxError:
             continue
         if i == saved.selected:
@@ -306,11 +330,12 @@ def open_harness() -> int:
     return 0
 
 
-def run_panel(name: str) -> int:
+def run_panel(name: str, target: str = "") -> int:
     if name == "welcome":
         from atelier.panels.welcome import main as panel_main
     elif name == "pick":
-        from atelier.panels.welcome import pick_main as panel_main
+        from atelier.panels.welcome import pick_main
+        return pick_main(target)
     elif name == "tree":
         from atelier.panels.tree import main as panel_main
     elif name == "dash":
@@ -331,9 +356,21 @@ def main(argv: list[str]) -> int:
     if cmd in ("open", "attach"):
         return open_harness()
     if cmd == "panel" and rest:
-        return run_panel(rest[0])
-    if cmd == "new" and rest:
-        new_work_tab(str(Path(rest[0]).expanduser().resolve()), rest[1] if len(rest) > 1 else "")
+        return run_panel(rest[0], rest[1] if len(rest) > 1 else "")
+    if cmd == "new":
+        parser = argparse.ArgumentParser(prog="atelier new")
+        parser.add_argument("directory")
+        parser.add_argument("name", nargs="?", default="")
+        parser.add_argument("--agent", choices=AGENTS, default="claude")
+        parser.add_argument("--model", default="")
+        parser.add_argument("--session", default="", help=argparse.SUPPRESS)
+        args = parser.parse_args(rest)
+        try:
+            new_work_tab(str(Path(args.directory).expanduser().resolve()), args.name, args.session,
+                         agent=args.agent, model=args.model)
+        except TmuxError as exc:
+            print(exc, file=sys.stderr)
+            return 1
         return 0
     if cmd == "layout":
         layout_all()

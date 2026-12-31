@@ -1,4 +1,4 @@
-"""What the harness remembers between runs: open tabs, their names, folders and Claude sessions."""
+"""What the harness remembers between runs: open tabs, agents, models and Claude sessions."""
 from __future__ import annotations
 
 import fcntl
@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterator
+
+from atelier.agents import AGENTS
 
 CONFIG_DIR = Path(os.environ.get("ATELIER_CONFIG_DIR", str(Path.home() / ".config" / "atelier")))
 STATE_FILE = CONFIG_DIR / "state.json"
@@ -23,6 +25,8 @@ class Tab:
     name: str
     cwd: str
     session: str = ""
+    agent: str = "claude"
+    model: str = ""
 
 
 @dataclass
@@ -59,7 +63,14 @@ def newest_session(cwd: str, since: float, taken: set[str]) -> str:
 def load() -> State:
     try:
         raw = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        tabs = [Tab(str(t["name"]), str(t["cwd"]), str(t.get("session", ""))) for t in raw.get("tabs", []) if t.get("cwd")]
+        tabs = []
+        for tab in raw.get("tabs", []):
+            if not isinstance(tab, dict) or not tab.get("cwd"):
+                continue
+            agent = str(tab.get("agent", "claude"))
+            if agent in AGENTS:
+                tabs.append(Tab(str(tab["name"]), str(tab["cwd"]), str(tab.get("session", "")),
+                                agent, str(tab.get("model") or "")))
         return State(tabs, int(raw.get("selected", -1)))
     except (OSError, ValueError, KeyError, TypeError):
         return State()

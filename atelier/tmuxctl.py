@@ -60,10 +60,12 @@ class Win:
     created: int
     active: bool
     width: int
+    agent: str = "claude"
+    model: str = ""
 
 
 _WIN_FMT = "\t".join(["#{window_id}", "#{window_index}", "#{window_name}", "#{@kind}", "#{@cwd}", "#{@session}",
-                      "#{@created}", "#{window_active}", "#{window_width}"])
+                      "#{@created}", "#{window_active}", "#{window_width}", "#{@agent}", "#{@model}"])
 
 
 def list_windows() -> list[Win]:
@@ -73,9 +75,10 @@ def list_windows() -> list[Win]:
         return wins
     for line in out.splitlines():
         f = line.split("\t")
-        if len(f) < 9:
+        if len(f) != 11:
             continue
-        wins.append(Win(f[0], int(f[1]), f[2], f[3], f[4], f[5], int(f[6] or 0), f[7] == "1", int(f[8] or 0)))
+        wins.append(Win(f[0], int(f[1]), f[2], f[3], f[4], f[5], int(f[6] or 0), f[7] == "1", int(f[8] or 0),
+                        f[9] or "claude", f[10]))
     return wins
 
 
@@ -98,9 +101,9 @@ def list_panes(window_id: str) -> list[Pane]:
     return panes
 
 
-def claude_pane(window_id: str) -> Optional[str]:
+def agent_pane(window_id: str) -> Optional[str]:
     for p in list_panes(window_id):
-        if p.role == "claude":
+        if p.role in ("claude", "codex"):
             return p.id
     return None
 
