@@ -9,6 +9,7 @@ Commands (run by you, by the tmux keys and by the panels):
   atelier snap WINDOW_ID  after a border drag: snap the panel widths to presets, hide a panel dragged shut
   atelier reset           default panel widths, panels visible again
   atelier system          show the system tab
+  atelier sol             show the Sol / ChatGPT task inbox
   atelier save | tick | close WINDOW_ID
   atelier detached        after the last client leaves: save the tabs and stop the server once no Claude is working
 """
@@ -86,6 +87,25 @@ def ensure_system(select: bool = True) -> None:
             return
     wid = tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-n", "system", "-c", str(Path.home()), f"{BIN} panel system")
     set_option(wid, "@kind", "system")
+    if select:
+        tmux("select-window", "-t", wid)
+
+
+def ensure_sol(select: bool = True) -> None:
+    """Select or open the local Sol bridge inbox without disturbing work tabs."""
+    if not server_alive():
+        start_server()
+    else:
+        write_conf()
+        run("source-file", str(CONF))
+    for win in list_windows():
+        if win.kind == "sol":
+            if select:
+                tmux("select-window", "-t", win.id)
+            return
+    wid = tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-n", "sol", "-c", str(Path.home()),
+               f"{BIN} panel sol")
+    set_option(wid, "@kind", "sol")
     if select:
         tmux("select-window", "-t", wid)
 
@@ -297,6 +317,8 @@ def run_panel(name: str) -> int:
         from atelier.panels.dash import main as panel_main
     elif name == "system":
         from atelier.panels.system import main as panel_main
+    elif name == "sol":
+        from atelier.panels.sol import main as panel_main
     else:
         print(f"unknown panel: {name}", file=sys.stderr)
         return 2
@@ -327,6 +349,9 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "system":
         ensure_system()
+        return 0
+    if cmd in ("sol", "bridge"):
+        ensure_sol()
         return 0
     if cmd in ("save", "tick"):
         save_state()
