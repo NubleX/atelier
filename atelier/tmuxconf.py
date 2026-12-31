@@ -37,7 +37,7 @@ set -g status-left "#[fg=$ACCENT,bold] #{?client_prefix,#[fg=$RUN]◆,◆} ateli
 set -g window-status-separator ""
 set -g window-status-format "#[fg=$MUTED] #I #W#{?window_activity_flag,#[fg=$ACCENT]•,} "
 set -g window-status-current-format "#[bg=$SURFACE,fg=$ACCENT,bold] #I #W #[default]"
-set -g status-right "#[range=user|tree]#[fg=$MUTED] tree #[norange]#[range=user|dash]#[fg=$MUTED]dash #[norange]#[range=user|new]#[fg=$RUN]  + tab #[norange]#[range=user|sol]#[fg=$MCP] Sol #[norange]#[range=user|sys]#[fg=$WEB] system #[norange]#[range=user|mgr]#[fg=$SEARCH] manage #[norange]#[fg=$MUTED]│ %H:%M "
+set -g status-right "#[range=user|tree]#[fg=$MUTED] tree #[norange]#[range=user|dash]#[fg=$MUTED]dash #[norange]#[range=user|new]#[fg=$RUN]  + tab #[norange]#[range=user|sol]#[fg=$MCP] Sol #[norange]#[range=user|sys]#[fg=$WEB] system #[norange]#[range=user|mgr]#[fg=$SEARCH] manage #[norange]#[fg=$MUTED]│ %H:%M #[range=user|exit,fg=$FG,bg=$ERR,bold] Exit #[norange]"
 set -g pane-border-style "fg=$SURFACE"
 set -g pane-active-border-style "fg=$ACCENT"
 set -g window-style "bg=$BG"
@@ -48,7 +48,7 @@ set -g mode-style "bg=$ACCENT,fg=$BG"
 set -g popup-border-style "fg=$ACCENT"
 set -g popup-style "bg=$BG"
 
-# --- keys (F-keys and Alt+digits only: Claude Code keeps its own Ctrl and most Alt keys) ---
+# --- keys ---
 bind -n F1 select-window -t :=1
 bind -n F2 run-shell "$A system"
 bind -n F3 display-popup -E -w 72% -h 72% "$A panel pick"
@@ -57,6 +57,7 @@ bind -n F5 run-shell "$A toggle tree"
 bind -n F6 run-shell "$A toggle dash"
 bind -n F7 display-popup -E -w 92% -h 88% "ccadmin"
 bind -n F8 confirm-before -p "close tab #W? (y/n)" "run-shell '$A close #{window_id}'"
+bind -n C-q confirm-before -p "Exit Atelier and stop all agent tabs? (y/n)" "run-shell '$A exit'"
 bind -n M-1 select-window -t :=1
 bind -n M-2 select-window -t :=2
 bind -n M-3 select-window -t :=3
@@ -86,7 +87,11 @@ bind -n MouseDown1Status if -F '#{==:#{mouse_status_range},new}' {
           if -F '#{==:#{mouse_status_range},dash}' {
             run-shell "$A toggle dash"
           } {
+          if -F '#{==:#{mouse_status_range},exit}' {
+            confirm-before -p "Exit Atelier and stop all agent tabs? (y/n)" "run-shell '$A exit'"
+          } {
             select-window -t=
+          }
           }
         }
       }
@@ -117,7 +122,7 @@ def render(atelier_bin: str) -> str:
     out = _TEMPLATE
     colors = {
         "$BG": P.bg, "$SURFACE": P.surface, "$FG": P.fg, "$MUTED": P.muted, "$ACCENT": P.write,
-        "$RUN": P.run, "$WEB": P.web, "$SEARCH": P.search, "$MCP": P.mcp,
+        "$RUN": P.run, "$WEB": P.web, "$SEARCH": P.search, "$MCP": P.mcp, "$ERR": P.err,
     }
     for token in sorted(colors, key=len, reverse=True):
         out = out.replace(token, colors[token])

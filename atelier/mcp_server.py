@@ -18,6 +18,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .version import VERSION
+else:
+    from version import VERSION
+
 ALIAS = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z")
 TASK_ID = re.compile(r"[a-f0-9]{32}\Z")
 MAX_DRAFTS = 100
@@ -72,7 +77,7 @@ class Bridge:
         self.allow_drafts = obj.get("allow_task_drafts", False)
 
     def status(self) -> dict[str, Any]:
-        return {"service": "atelier-mcp", "version": "0.1.0", "online": True,
+        return {"service": "atelier-mcp", "version": VERSION, "online": True,
                 "harness_running": self.live_windows() is not None, "project_count": len(self.projects),
                 "task_drafts_enabled": self.allow_drafts, "remote_execution": False}
 
@@ -270,12 +275,18 @@ def make_server(bridge: Bridge):
         @server.tool(annotations=write)
         def atelier_draft_task(project: str, title: str, objective: str) -> dict[str, str]:
             """Leave a software-development task draft for the local operator. Does not execute it."""
-            return bridge.draft_task(project, title, objective)
+            try:
+                return bridge.draft_task(project, title, objective)
+            except (OSError, sqlite3.Error):
+                raise ValueError("local task inbox is unavailable") from None
 
         @server.tool(annotations=read)
         def atelier_task_status(task_id: str) -> dict[str, Any]:
             """Read status and any explicitly shared operator result for a known draft ID."""
-            task = bridge.task(task_id)
+            try:
+                task = bridge.task(task_id)
+            except (OSError, sqlite3.Error):
+                raise ValueError("local task inbox is unavailable") from None
             if task["project"] not in bridge.projects:
                 raise ValueError("project no longer shared")
             return {k: task[k] for k in ("id", "project", "title", "status", "created", "result")}

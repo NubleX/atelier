@@ -1,4 +1,4 @@
-# Atelier private MCP bridge (v0.1)
+# Atelier private MCP bridge
 
 A local stdio MCP server for private, owner-approved ChatGPT/Codex integration.
 Use OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)

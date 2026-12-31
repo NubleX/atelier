@@ -2,6 +2,7 @@
 
 Commands (run by you, by the tmux keys and by the panels):
   atelier                 start or re-attach; restores the tabs from last time
+  atelier --version       print the installed Atelier version
   atelier new DIR [NAME] [--agent claude|codex] [--model MODEL]  open a tab for DIR
   atelier panel NAME      run a panel: welcome tree dash system pick sol
   atelier layout          reflow the side panels to the terminal width
@@ -10,6 +11,7 @@ Commands (run by you, by the tmux keys and by the panels):
   atelier reset           default panel widths, panels visible again
   atelier system          show the system tab
   atelier sol             show the Sol / ChatGPT task inbox
+  atelier exit            save the tabs and stop the Atelier server and its panes
   atelier save | tick | close WINDOW_ID
   atelier detached        after the last client leaves: save the tabs and stop the server once no Claude is working
 """
@@ -28,6 +30,7 @@ from atelier.agents import AGENTS, agent_binary
 from atelier.tmuxctl import (SESSION, SOCKET, TmuxError, Win, agent_pane, client_count, get_option, list_panes,
                              list_windows, pane_text, run, server_alive, set_option, tmux)
 from atelier.tmuxconf import render
+from atelier.version import VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = str(ROOT / "bin" / "atelier")
@@ -225,9 +228,9 @@ def reset_layout() -> None:
     layout_all()
 
 
-def save_state(allow_empty: bool = False) -> None:
+def save_state(allow_empty: bool = False, *, wait: bool = False) -> None:
     try:
-        with st.locked():
+        with st.locked(wait=wait):
             wins = [w for w in list_windows() if w.kind == "work"]
             if not wins and not allow_empty:
                 return  # a server going down must not wipe what was remembered
@@ -262,6 +265,12 @@ def _mtime(p: Path) -> float:
 def close_window(window_id: str) -> None:
     run("kill-window", "-t", window_id)
     save_state(allow_empty=True)
+
+
+def exit_harness() -> None:
+    if server_alive():
+        save_state(wait=True)
+        tmux("kill-server")
 
 
 BUSY_MARKER = "esc to interrupt"  # Claude Code shows this in its status line while a turn is running
@@ -353,6 +362,9 @@ def run_panel(name: str, target: str = "") -> int:
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else "open"
     rest = argv[1:]
+    if cmd == "--version":
+        print(f"atelier {VERSION}")
+        return 0
     if cmd in ("open", "attach"):
         return open_harness()
     if cmd == "panel" and rest:
@@ -389,6 +401,13 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd in ("sol", "bridge"):
         ensure_sol()
+        return 0
+    if cmd == "exit":
+        try:
+            exit_harness()
+        except (OSError, TmuxError) as exc:
+            print(f"Could not exit Atelier: {exc}", file=sys.stderr)
+            return 1
         return 0
     if cmd in ("save", "tick"):
         save_state()

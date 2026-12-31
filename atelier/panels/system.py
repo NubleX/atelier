@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Literal, Optional, Union, cast
 
 import psutil
@@ -256,19 +257,28 @@ def _inside(real: Path, allow_real: Sequence[Path]) -> bool:
 
 def _usable_allow(allow: Sequence[Path]) -> list[Path]:
     # Entries shallower than /x/y (such as "/" or "/home") are never trusted as deletion roots.
-    return [r for r in (_real(a) for a in allow) if len(r.parts) >= 3]
+    return [r for r in (Path(os.path.abspath(a)) for a in allow) if len(r.parts) >= 3]
+
+
+def _owned_cleanup_root(root: Path, allow: Sequence[Path]) -> Path | None:
+    absolute = Path(os.path.abspath(root))
+    if not _inside(absolute, allow) or _real(absolute) != absolute:
+        return None
+    try:
+        return absolute if absolute.is_dir() and absolute.lstat().st_uid == os.getuid() else None
+    except OSError:
+        return None
 
 
 def safe_targets(root: Path, allow: Sequence[Path]) -> list[Path]:
     """Direct children of `root` that may be deleted, or [] when `root` is not allowlisted.
 
-    `root` must resolve (realpath) to an allowlist entry or sit inside one. Symlink children are
-    returned only when their own target is also inside the allowlist; they are unlinked, never followed.
-    The root itself is never returned.
+    `root` must be owner-owned and under an allowlist entry with no symlink in the path. Symlink
+    children are returned only when their targets are also inside the allowlist. The root is never returned.
     """
     allow_real = _usable_allow(allow)
-    real = _real(root)
-    if not allow_real or not _inside(real, allow_real) or not real.is_dir():
+    real = _owned_cleanup_root(root, allow_real)
+    if real is None:
         return []
     out: list[Path] = []
     try:
@@ -314,11 +324,18 @@ def dir_size(path: Path) -> int:
 def delete_contents(root: Path, allow: Sequence[Path]) -> DeleteResult:
     """Deletes the direct children of `root` returned by safe_targets; never `root` itself."""
     freed = errors = 0
-    for t in safe_targets(root, allow):
+    roots = _usable_allow(allow)
+    for t in safe_targets(root, roots):
         try:
+            if _owned_cleanup_root(t.parent, roots) is None or t.lstat().st_uid != os.getuid():
+                errors += 1
+                continue
             if t.is_symlink():
                 t.unlink()
             elif t.is_dir():
+                if not shutil.rmtree.avoids_symlink_attacks:
+                    errors += 1
+                    continue
                 before = dir_size(t)
                 shutil.rmtree(t, ignore_errors=True)
                 after = dir_size(t) if os.path.lexists(t) else 0
@@ -359,16 +376,38 @@ def old_transcripts(projects: Path, now: float, days: int = TRANSCRIPT_DAYS) -> 
 def delete_old_transcripts(projects: Path, allow: Sequence[Path], now: float,
                            days: int = TRANSCRIPT_DAYS) -> DeleteResult:
     allow_real = _usable_allow(allow)
-    if not allow_real or not _inside(_real(projects), allow_real):
+    root = _owned_cleanup_root(projects, allow_real)
+    if root is None:
         return DeleteResult()
     freed = errors = 0
-    for f in old_transcripts(projects, now, days):
-        try:
-            size = f.stat().st_size
-            f.unlink()
-            freed += size
-        except OSError:
-            errors += 1
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                directory = _owned_cleanup_root(Path(entry.path), [root])
+                if directory is None:
+                    continue
+                try:
+                    fd = os.open(directory, flags)
+                    try:
+                        if os.fstat(fd).st_uid != os.getuid():
+                            continue
+                        with os.scandir(fd) as transcripts:
+                            for transcript in transcripts:
+                                if not transcript.name.endswith(".jsonl") or not transcript.is_file(follow_symlinks=False):
+                                    continue
+                                info = transcript.stat(follow_symlinks=False)
+                                if info.st_uid == os.getuid() and info.st_mtime < now - days * 86400:
+                                    os.unlink(transcript.name, dir_fd=fd)
+                                    freed += info.st_size
+                    finally:
+                        os.close(fd)
+                except OSError:
+                    errors += 1
+    except OSError:
+        errors += 1
     return DeleteResult(freed, errors)
 
 
@@ -387,7 +426,7 @@ def _dir_specs(home: Path, uid: int) -> list[tuple[str, tuple[Path, ...], str]]:
         ("bun cache", (home / ".bun" / "install" / "cache",), "re-downloaded on demand"),
         ("cargo registry cache", (home / ".cargo" / "registry" / "cache",), "re-downloaded on demand"),
         ("Trash", (trash / "files", trash / "info"), "not recoverable afterwards"),
-        ("claude tmp", (Path(f"/tmp/claude-{uid}"),), "close running sessions first"),
+        ("claude tmp", (Path(gettempdir()).resolve() / f"claude-{uid}",), "close running sessions first"),
     ]
 
 

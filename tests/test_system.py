@@ -48,6 +48,24 @@ class SafeTargets(unittest.TestCase):
         os.symlink(self.outside, link)
         self.assertEqual(safe_targets(link, [self.cache]), [])
 
+    def test_allowlisted_cache_cannot_redirect_cleanup(self) -> None:
+        self.cache.rmdir()
+        self.cache.symlink_to(self.outside, target_is_directory=True)
+        delete_contents(self.cache, [self.cache])
+        self.assertTrue((self.outside / "keep.txt").is_file())
+
+    def test_symlinked_transcript_root_is_refused(self) -> None:
+        project = self.outside / "project"
+        project.mkdir()
+        old = project / "old.jsonl"
+        old.write_text("keep")
+        ancient = time.time() - 90 * 86400
+        os.utime(old, (ancient, ancient))
+        self.cache.rmdir()
+        self.cache.symlink_to(self.outside, target_is_directory=True)
+        delete_old_transcripts(self.cache, [self.cache], time.time())
+        self.assertTrue(old.is_file())
+
     def test_delete_contents_keeps_root_and_never_follows_links(self) -> None:
         (self.cache / "f").write_text("12345")
         sub = self.cache / "sub"

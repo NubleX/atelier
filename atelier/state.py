@@ -104,20 +104,15 @@ class Locked(Exception):
 
 
 @contextmanager
-def locked() -> Iterator[None]:
-    """Context-manager style guard: raises Locked at once when another save is running."""
+def locked(*, wait: bool = False) -> Iterator[None]:
+    """Serialize state saves. Periodic saves skip a busy lock; an explicit exit waits."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    fh = open(LOCK_FILE, "w")
-    try:
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        fh.close()
-        raise Locked()
-    try:
+    with LOCK_FILE.open("w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Locked() from exc
         yield
-    finally:
-        fcntl.flock(fh, fcntl.LOCK_UN)
-        fh.close()
 
 
 def last_active(cwd: str) -> float:
